@@ -12,14 +12,25 @@ public class GoalController {
     private final GoalRepository goalRepository;
 
     @GetMapping
-    public ResponseEntity<Goal> getPrimaryGoal() {
-        return goalRepository.findFirstByOrderByIdAsc()
+    public ResponseEntity<Goal> getPrimaryGoal(@RequestParam(required = false, defaultValue = "1") Long portfolioId) {
+        return goalRepository.findFirstByPortfolioIdOrderByIdAsc(portfolioId)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @PutMapping
-    public ResponseEntity<Goal> updateGoal(@RequestBody Goal goal) {
-        return ResponseEntity.ok(goalRepository.save(goal));
+    public ResponseEntity<Goal> updateGoal(
+            @RequestParam(required = false, defaultValue = "1") Long portfolioId,
+            @RequestBody Goal goal) {
+        Long pid = goal.getPortfolioId() != null ? goal.getPortfolioId() : portfolioId;
+        Goal target = goalRepository.findFirstByPortfolioIdOrderByIdAsc(pid).orElse(new Goal());
+        target.setPortfolioId(pid);
+        target.setGoalName(goal.getGoalName());
+        target.setTargetAmount(goal.getTargetAmount());
+        target.setCurrentSeed(goal.getCurrentSeed());
+        target.setMonthlyContribution(goal.getMonthlyContribution());
+        target.setExpectedReturnRate(goal.getExpectedReturnRate());
+        target.setDurationYears(goal.getDurationYears());
+        return ResponseEntity.ok(goalRepository.save(target));
     }
 }

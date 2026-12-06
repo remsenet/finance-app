@@ -16,8 +16,8 @@ public class AssetController {
     private final AssetService assetService;
 
     @GetMapping
-    public ResponseEntity<List<Asset>> getAllAssets() {
-        return ResponseEntity.ok(assetService.getAllAssets());
+    public ResponseEntity<List<Asset>> getAllAssets(@RequestParam(required = false, defaultValue = "1") Long portfolioId) {
+        return ResponseEntity.ok(assetService.getAllAssets(portfolioId));
     }
 
     @GetMapping("/{id}")

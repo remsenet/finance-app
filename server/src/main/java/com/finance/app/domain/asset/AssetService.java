@@ -14,8 +14,9 @@ public class AssetService {
 
     private final AssetRepository assetRepository;
 
-    public List<Asset> getAllAssets() {
-        return assetRepository.findAllByOrderByCreatedAtDesc();
+    public List<Asset> getAllAssets(Long portfolioId) {
+        Long pid = portfolioId != null ? portfolioId : 1L;
+        return assetRepository.findByPortfolioIdOrderByCreatedAtDesc(pid);
     }
 
     public Asset getAssetById(Long id) {
@@ -26,6 +27,7 @@ public class AssetService {
     @Transactional
     public Asset createAsset(AssetRequestDto dto) {
         Asset asset = Asset.builder()
+                .portfolioId(dto.getPortfolioId() != null ? dto.getPortfolioId() : 1L)
                 .assetType(dto.getAssetType() != null ? dto.getAssetType() : determineAssetType(dto.getCategory()))
                 .category(dto.getCategory() != null ? dto.getCategory() : "기타")
                 .name(dto.getName())

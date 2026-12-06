@@ -6,7 +6,8 @@ import {
   X, Building2, CheckCircle2, ArrowUpRight, ArrowDownRight,
   Info, Filter, Search, RefreshCw, ChevronLeft, ChevronRight, Clock,
   Scale, AlertTriangle, ArrowRightLeft, Sparkles, Target, Zap, Flame, Award,
-  Trash2, Save, Database, FileJson, FileSpreadsheet, Server, ShieldCheck
+  Trash2, Save, Database, FileJson, FileSpreadsheet, Server, ShieldCheck,
+  Edit2, Check, Briefcase
 } from 'lucide-react';
 import {
   BarChart, Bar, AreaChart, Area, ReferenceLine, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -231,16 +232,37 @@ export default function App() {
   const [bankDepositMaturityDate, setBankDepositMaturityDate] = useState('');
   const [isSubmittingBankDeposit, setIsSubmittingBankDeposit] = useState(false);
 
-  // 백엔드 API(Spring Boot / PostgreSQL) 초기 데이터 로딩
+  // 내 포트폴리오 꾸러미 (최대 3개 슬롯) 상태
+  const [portfolios, setPortfolios] = useState([
+    { id: 1, name: '포트폴리오 1' },
+    { id: 2, name: '포트폴리오 2' },
+    { id: 3, name: '포트폴리오 3' },
+  ]);
+  const [activePortfolioId, setActivePortfolioId] = useState(1);
+  const [editingPortfolioId, setEditingPortfolioId] = useState(null);
+  const [editingPortfolioName, setEditingPortfolioName] = useState('');
+
+  // 포트폴리오 목록 초기 로딩
+  useEffect(() => {
+    api.getPortfolios()
+      .then((res) => {
+        if (res && Array.isArray(res) && res.length > 0) {
+          setPortfolios(res);
+        }
+      })
+      .catch((err) => console.warn('포트폴리오 목록 조회 실패:', err));
+  }, []);
+
+  // 백엔드 API(Spring Boot / PostgreSQL) 포트폴리오별 데이터 로딩
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [assetRes, ledgerRes, calendarRes, rebalRes, goalRes] = await Promise.all([
-          api.getAssets().catch(() => null),
-          api.getLedger().catch(() => null),
-          api.getCalendar().catch(() => null),
-          api.getRebalancing().catch(() => null),
-          api.getGoal().catch(() => null),
+          api.getAssets(activePortfolioId).catch(() => null),
+          api.getLedger(activePortfolioId).catch(() => null),
+          api.getCalendar(activePortfolioId).catch(() => null),
+          api.getRebalancing(activePortfolioId).catch(() => null),
+          api.getGoal(activePortfolioId).catch(() => null),
         ]);
 
         if (assetRes && Array.isArray(assetRes)) {
@@ -338,7 +360,7 @@ export default function App() {
     };
 
     fetchData();
-  }, []);
+  }, [activePortfolioId]);
 
   // 새 자산 추가 핸들러 (백엔드 DB 영구 저장 연동)
   const handleAddAsset = async (e) => {
@@ -375,6 +397,7 @@ export default function App() {
     try {
       // 1. 백엔드 DB에 자산 영구 저장 (POST /api/assets)
       const savedAsset = await api.createAsset({
+        portfolioId: activePortfolioId,
         assetType,
         category: newAssetCategory,
         name: newAssetName.trim(),
@@ -404,6 +427,7 @@ export default function App() {
       const newTxId = `TX-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Date.now().toString().slice(-4)}`;
       const newTxPayload = {
         id: newTxId,
+        portfolioId: activePortfolioId,
         assetId: savedAsset.id,
         category: newAssetCategory,
         transactionType: 'BUY',
@@ -510,7 +534,7 @@ export default function App() {
         { assetType: 'DEPOSIT', category: '예금', targetRatio: targetRatios.예금 },
         { assetType: 'REAL_ESTATE', category: '부동산', targetRatio: targetRatios.부동산 },
       ];
-      await api.updateRebalancing(payload);
+      await api.updateRebalancing(payload, activePortfolioId);
       alert('리밸런싱 목표 비중이 PostgreSQL 데이터베이스에 성공적으로 저장되었습니다!');
     } catch (err) {
       console.error('리밸런싱 저장 실패:', err);
@@ -522,7 +546,7 @@ export default function App() {
   const handleSaveGoal = async () => {
     try {
       const payload = {
-        id: 1,
+        portfolioId: activePortfolioId,
         goalName: '내 집 마련 (수도권 아파트)',
         targetAmount: Number(simTargetAmount || targetAmount),
         currentSeed: Number(effectiveInitialAmount || 100000000),
@@ -530,7 +554,7 @@ export default function App() {
         expectedReturnRate: Number(simAnnualRate || 6.0),
         durationYears: Number(simYears || years),
       };
-      await api.updateGoal(payload);
+      await api.updateGoal(payload, activePortfolioId);
       alert('시뮬레이션 목표 설정이 PostgreSQL 데이터베이스에 성공적으로 저장되었습니다!');
     } catch (err) {
       console.error('목표 시뮬레이터 저장 실패:', err);
@@ -542,7 +566,7 @@ export default function App() {
   const handleCheckSystemStatus = async () => {
     setSystemStatus((prev) => ({ ...prev, backend: 'checking', db: 'checking' }));
     try {
-      const res = await api.getAssets();
+      const res = await api.getAssets(activePortfolioId);
       setSystemStatus({
         backend: 'connected',
         db: 'connected',
@@ -610,7 +634,7 @@ export default function App() {
     if (isResettingSeed) return;
     setIsResettingSeed(true);
     try {
-      const data = await api.resetDefaultData();
+      const data = await api.resetDefaultData(activePortfolioId);
 
       if (data.assets && Array.isArray(data.assets)) {
         setAssets(data.assets.map((a) => ({
@@ -708,7 +732,7 @@ export default function App() {
 
     setIsClearingData(true);
     try {
-      await api.clearAllData();
+      await api.clearAllData(activePortfolioId);
 
       setAssets([]);
       setLedgerTransactions([]);
@@ -776,6 +800,7 @@ export default function App() {
     setIsSubmittingBankDeposit(true);
     try {
       const savedAsset = await api.createAsset({
+        portfolioId: activePortfolioId,
         assetType: 'DEPOSIT',
         category: '예금',
         name: assetName,
@@ -805,6 +830,7 @@ export default function App() {
       const newTxId = `TX-${todayStr.replace(/-/g, '')}-${Date.now().toString().slice(-4)}`;
       const newTxPayload = {
         id: newTxId,
+        portfolioId: activePortfolioId,
         assetId: savedAsset.id,
         category: '예금',
         transactionType: 'BUY',
@@ -853,6 +879,31 @@ export default function App() {
       alert('예금 자산을 DB에 저장하는 중 오류가 발생했습니다.');
     } finally {
       setIsSubmittingBankDeposit(false);
+    }
+  };
+
+  // 13. 포트폴리오 꾸러미 이름 변경 저장 (PUT /api/portfolios/{id})
+  const handleStartEditPortfolio = (p) => {
+    setEditingPortfolioId(p.id);
+    setEditingPortfolioName(p.name);
+  };
+
+  const handleSavePortfolioName = async (portfolioId) => {
+    const trimmed = editingPortfolioName.trim();
+    if (!trimmed) {
+      setEditingPortfolioId(null);
+      return;
+    }
+    try {
+      const updated = await api.updatePortfolioName(portfolioId, trimmed);
+      setPortfolios((prev) => prev.map((p) => (p.id === portfolioId ? { ...p, name: updated.name } : p)));
+      setToastMessage(`포트폴리오 이름이 '${updated.name}'(으)로 변경되었습니다.`);
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch (err) {
+      console.error('포트폴리오 이름 변경 실패:', err);
+      alert('포트폴리오 이름 변경 중 오류가 발생했습니다.');
+    } finally {
+      setEditingPortfolioId(null);
     }
   };
 
@@ -973,6 +1024,7 @@ export default function App() {
     try {
       await api.createCalendar({
         id: eventId,
+        portfolioId: activePortfolioId,
         title: newEventName.trim(),
         category: newEventCategory,
         flowType: newEventFlowType,
@@ -1315,6 +1367,82 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {/* 내 포트폴리오 꾸러미 선택 및 이름 편집 바 */}
+        <div className={`border-b px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 ${darkMode ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-100/70 border-slate-200'}`}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-slate-500 flex items-center gap-1.5 mr-1">
+              <Briefcase className="w-3.5 h-3.5 text-blue-600" /> 내 포트폴리오 꾸러미
+            </span>
+            {portfolios.map((p) => {
+              const isActive = activePortfolioId === p.id;
+              const isEditing = editingPortfolioId === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                    isActive
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      : darkMode
+                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {isEditing ? (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        value={editingPortfolioName}
+                        autoFocus
+                        maxLength={25}
+                        onChange={(e) => setEditingPortfolioName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSavePortfolioName(p.id);
+                          if (e.key === 'Escape') setEditingPortfolioId(null);
+                        }}
+                        className="w-28 px-1.5 py-0.5 rounded text-xs text-slate-900 bg-white border border-blue-300 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSavePortfolioName(p.id)}
+                        title="이름 저장"
+                        className="p-0.5 rounded hover:bg-blue-700 text-emerald-300"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setActivePortfolioId(p.id)}
+                        onDoubleClick={() => handleStartEditPortfolio(p)}
+                        title="클릭하여 전환 · 더블클릭하여 이름 변경"
+                        className="text-left"
+                      >
+                        {p.name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartEditPortfolio(p);
+                        }}
+                        title="포트폴리오 이름 변경"
+                        className={`p-0.5 rounded transition ${isActive ? 'text-blue-100 hover:text-white hover:bg-blue-700' : 'text-slate-400 hover:text-blue-600'}`}
+                      >
+                        <Edit2 className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <span className="text-[11px] text-slate-400 hidden sm:inline">
+            💡 탭을 클릭해 포트폴리오를 전환하고, 연필 아이콘/더블클릭으로 이름을 변경할 수 있습니다.
+          </span>
+        </div>
 
         {/* 본문 콘텐츠 (선택된 탭에 따른 분기) */}
         <main className="p-6 max-w-7xl w-full mx-auto space-y-6">
@@ -3793,12 +3921,15 @@ export default function App() {
                                   </button>
                                 </div>
                                 <input
-                                  type="number"
-                                  min="10000"
-                                  step="10000"
+                                  type="text"
+                                  inputMode="numeric"
                                   required
-                                  value={bankDepositAmount}
-                                  onChange={(e) => setBankDepositAmount(e.target.value)}
+                                  placeholder="예치 금액을 입력하세요"
+                                  value={bankDepositAmount ? Number(bankDepositAmount).toLocaleString('ko-KR') : ''}
+                                  onChange={(e) => {
+                                    const rawDigits = e.target.value.replace(/[^0-9]/g, '');
+                                    setBankDepositAmount(rawDigits);
+                                  }}
                                   className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                                     darkMode
                                       ? 'bg-slate-900/60 border-slate-700 text-slate-100'

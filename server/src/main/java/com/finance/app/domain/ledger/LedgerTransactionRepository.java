@@ -9,4 +9,6 @@ import java.util.List;
 public interface LedgerTransactionRepository extends JpaRepository<LedgerTransaction, String> {
     List<LedgerTransaction> findAllByOrderByTransactionDateDescCreatedAtDesc();
     List<LedgerTransaction> findByCategoryOrderByTransactionDateDesc(String category);
+    List<LedgerTransaction> findByPortfolioIdOrderByTransactionDateDescCreatedAtDesc(Long portfolioId);
+    List<LedgerTransaction> findByPortfolioIdAndCategoryOrderByTransactionDateDesc(Long portfolioId, String category);
 }

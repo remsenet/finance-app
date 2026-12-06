@@ -2,10 +2,7 @@ package com.finance.app.domain.seed;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
@@ -17,12 +14,14 @@ public class SeedController {
     private final SeedService seedService;
 
     @PostMapping("/reset")
-    public ResponseEntity<Map<String, Object>> resetDefaultData() {
-        return ResponseEntity.ok(seedService.resetAndLoadDefaultData());
+    public ResponseEntity<Map<String, Object>> resetDefaultData(
+            @RequestParam(required = false, defaultValue = "1") Long portfolioId) {
+        return ResponseEntity.ok(seedService.resetAndLoadDefaultData(portfolioId));
     }
 
     @DeleteMapping("/clear")
-    public ResponseEntity<Map<String, Object>> clearAllData() {
-        return ResponseEntity.ok(seedService.clearAllData());
+    public ResponseEntity<Map<String, Object>> clearAllData(
+            @RequestParam(required = false) Long portfolioId) {
+        return ResponseEntity.ok(seedService.clearAllData(portfolioId));
     }
 }

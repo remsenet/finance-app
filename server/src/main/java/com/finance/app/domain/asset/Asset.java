@@ -22,6 +22,10 @@ public class Asset {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "portfolio_id", nullable = false)
+    @Builder.Default
+    private Long portfolioId = 1L;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "asset_type", nullable = false, length = 20)
     private AssetType assetType;

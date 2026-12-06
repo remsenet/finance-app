@@ -21,6 +21,10 @@ public class Goal {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "portfolio_id", nullable = false)
+    @Builder.Default
+    private Long portfolioId = 1L;
+
     @Column(name = "goal_name", nullable = false, length = 100)
     private String goalName;
 

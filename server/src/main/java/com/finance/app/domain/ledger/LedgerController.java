@@ -16,8 +16,10 @@ public class LedgerController {
     private final LedgerService ledgerService;
 
     @GetMapping
-    public ResponseEntity<List<LedgerTransaction>> getTransactions(@RequestParam(required = false) String category) {
-        return ResponseEntity.ok(ledgerService.getAllTransactions(category));
+    public ResponseEntity<List<LedgerTransaction>> getTransactions(
+            @RequestParam(required = false, defaultValue = "1") Long portfolioId,
+            @RequestParam(required = false) String category) {
+        return ResponseEntity.ok(ledgerService.getAllTransactions(portfolioId, category));
     }
 
     @GetMapping("/{id}")

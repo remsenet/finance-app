@@ -8,4 +8,5 @@ import java.util.List;
 @Repository
 public interface AssetRepository extends JpaRepository<Asset, Long> {
     List<Asset> findAllByOrderByCreatedAtDesc();
+    List<Asset> findByPortfolioIdOrderByCreatedAtDesc(Long portfolioId);
 }

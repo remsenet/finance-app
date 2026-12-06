@@ -10,6 +10,7 @@ import java.time.LocalDate;
 @Setter
 public class LedgerRequestDto {
     private String id;
+    private Long portfolioId;
     private Long assetId;
     private String category;
     private TransactionType transactionType;

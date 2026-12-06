@@ -10,6 +10,7 @@ import java.time.LocalDate;
 @Getter
 @Setter
 public class AssetRequestDto {
+    private Long portfolioId;
     private AssetType assetType;
     private String category;
     private String name;

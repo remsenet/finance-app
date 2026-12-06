@@ -9,7 +9,10 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 @Entity
-@Table(name = "rebalancing_targets")
+@Table(
+    name = "rebalancing_targets",
+    uniqueConstraints = @UniqueConstraint(columnNames = {"portfolio_id", "asset_type"})
+)
 @Getter
 @Setter
 @NoArgsConstructor
@@ -21,8 +24,12 @@ public class RebalancingTarget {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "portfolio_id", nullable = false)
+    @Builder.Default
+    private Long portfolioId = 1L;
+
     @Enumerated(EnumType.STRING)
-    @Column(name = "asset_type", unique = true, nullable = false, length = 20)
+    @Column(name = "asset_type", nullable = false, length = 20)
     private AssetType assetType;
 
     @Column(nullable = false, length = 20)

@@ -23,6 +23,10 @@ public class CalendarEvent {
     @Column(length = 50)
     private String id; // 예: 'CE-1'
 
+    @Column(name = "portfolio_id", nullable = false)
+    @Builder.Default
+    private Long portfolioId = 1L;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "asset_id")

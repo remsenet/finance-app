@@ -8,4 +8,5 @@ import java.util.List;
 @Repository
 public interface CalendarEventRepository extends JpaRepository<CalendarEvent, String> {
     List<CalendarEvent> findAllByOrderByEventDateAsc();
+    List<CalendarEvent> findByPortfolioIdOrderByEventDateAsc(Long portfolioId);
 }

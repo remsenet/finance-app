@@ -20,11 +20,12 @@ public class LedgerService {
     private final LedgerTransactionRepository ledgerRepository;
     private final AssetRepository assetRepository;
 
-    public List<LedgerTransaction> getAllTransactions(String category) {
+    public List<LedgerTransaction> getAllTransactions(Long portfolioId, String category) {
+        Long pid = portfolioId != null ? portfolioId : 1L;
         if (category != null && !category.isBlank() && !"전체".equals(category)) {
-            return ledgerRepository.findByCategoryOrderByTransactionDateDesc(category);
+            return ledgerRepository.findByPortfolioIdAndCategoryOrderByTransactionDateDesc(pid, category);
         }
-        return ledgerRepository.findAllByOrderByTransactionDateDescCreatedAtDesc();
+        return ledgerRepository.findByPortfolioIdOrderByTransactionDateDescCreatedAtDesc(pid);
     }
 
     public LedgerTransaction getTransactionById(String id) {
@@ -54,6 +55,7 @@ public class LedgerService {
 
         LedgerTransaction tx = LedgerTransaction.builder()
                 .id(txId)
+                .portfolioId(dto.getPortfolioId() != null ? dto.getPortfolioId() : 1L)
                 .asset(asset)
                 .category(dto.getCategory())
                 .transactionType(dto.getTransactionType() != null ? dto.getTransactionType() : TransactionType.BUY)

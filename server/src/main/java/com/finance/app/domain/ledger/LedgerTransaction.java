@@ -23,6 +23,10 @@ public class LedgerTransaction {
     @Column(length = 50)
     private String id; // 예: 'TX-20261114-01'
 
+    @Column(name = "portfolio_id", nullable = false)
+    @Builder.Default
+    private Long portfolioId = 1L;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "asset_id")
