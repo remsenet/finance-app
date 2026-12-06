@@ -225,6 +225,12 @@ export default function App() {
   const [isClearingData, setIsClearingData] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
+  // 추천 은행 더블클릭 예금 가입 모달 상태
+  const [selectedBankModal, setSelectedBankModal] = useState(null);
+  const [bankDepositAmount, setBankDepositAmount] = useState('10000000');
+  const [bankDepositMaturityDate, setBankDepositMaturityDate] = useState('');
+  const [isSubmittingBankDeposit, setIsSubmittingBankDeposit] = useState(false);
+
   // 백엔드 API(Spring Boot / PostgreSQL) 초기 데이터 로딩
   useEffect(() => {
     const fetchData = async () => {
@@ -728,6 +734,125 @@ export default function App() {
       alert('모든 데이터를 초기화하는 중 오류가 발생했습니다.');
     } finally {
       setIsClearingData(false);
+    }
+  };
+
+  // 11. 추천 은행 상품 더블클릭 예금 가입 모달 열기
+  const getOneYearLaterDate = () => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toISOString().split('T')[0];
+  };
+
+  const handleOpenBankDepositModal = (bank) => {
+    setSelectedBankModal(bank);
+    setBankDepositAmount('10000000');
+    setBankDepositMaturityDate(getOneYearLaterDate());
+  };
+
+  // 12. 추천 은행 예금 DB 영구 저장 및 전체 화면 동기화
+  const handleConfirmBankDeposit = async (e) => {
+    e.preventDefault();
+    if (!selectedBankModal || isSubmittingBankDeposit) return;
+
+    const amount = Number(bankDepositAmount);
+    if (isNaN(amount) || amount <= 0) {
+      alert('올바른 예치 금액을 입력해 주세요.');
+      return;
+    }
+
+    const numericRate = parseFloat(String(selectedBankModal.rate).replace('%', '')) || 0;
+    const assetName = `${selectedBankModal.bank} ${selectedBankModal.product}`;
+
+    let calculatedDDay = null;
+    if (bankDepositMaturityDate) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const target = new Date(bankDepositMaturityDate);
+      target.setHours(0, 0, 0, 0);
+      calculatedDDay = Math.ceil((target - today) / (1000 * 60 * 60 * 24));
+    }
+
+    setIsSubmittingBankDeposit(true);
+    try {
+      const savedAsset = await api.createAsset({
+        assetType: 'DEPOSIT',
+        category: '예금',
+        name: assetName,
+        purchaseAmount: amount,
+        currentValue: amount,
+        marketPrice: amount,
+        taxRate: depositTaxRate,
+        interestRate: numericRate,
+        targetDate: bankDepositMaturityDate || null,
+        dDay: calculatedDDay,
+      });
+
+      const newAsset = {
+        id: savedAsset.id,
+        category: savedAsset.category,
+        name: savedAsset.name,
+        buyPrice: savedAsset.purchaseAmount,
+        evalPrice: savedAsset.currentValue,
+        marketPrice: savedAsset.marketPrice,
+        taxRate: Number(savedAsset.taxRate),
+        targetDate: savedAsset.targetDate,
+        dDay: savedAsset.dDay ?? undefined,
+      };
+      setAssets((prev) => [newAsset, ...prev]);
+
+      const todayStr = new Date().toISOString().split('T')[0];
+      const newTxId = `TX-${todayStr.replace(/-/g, '')}-${Date.now().toString().slice(-4)}`;
+      const newTxPayload = {
+        id: newTxId,
+        assetId: savedAsset.id,
+        category: '예금',
+        transactionType: 'BUY',
+        typeDisplay: '매수',
+        name: assetName,
+        amount: amount,
+        unitPrice: null,
+        quantity: `정기 예치 (연 ${numericRate.toFixed(2)}%)`,
+        tax: 0,
+        settledAmount: amount,
+        memo: `${selectedBankModal.bank} 추천 상품 예금 신규 가입`,
+        status: '완료',
+        transactionDate: todayStr,
+      };
+      await api.createLedger(newTxPayload).catch((err) => console.warn('원장 기록 실패:', err));
+
+      setLedgerTransactions((prev) => [{
+        id: newTxId,
+        date: todayStr,
+        category: '예금',
+        type: '매수',
+        name: assetName,
+        amount: amount,
+        unitPrice: null,
+        quantity: newTxPayload.quantity,
+        tax: 0,
+        settledAmount: amount,
+        memo: newTxPayload.memo,
+        status: '완료',
+        assetId: savedAsset.id,
+      }, ...prev]);
+
+      setSystemStatus((prev) => ({
+        ...prev,
+        backend: 'connected',
+        db: 'connected',
+        lastChecked: new Date().toLocaleTimeString('ko-KR'),
+        assetCount: prev.assetCount + 1,
+      }));
+
+      setSelectedBankModal(null);
+      setToastMessage(`${assetName} (${formatWon(amount)}) 자산이 PostgreSQL DB에 추가되었습니다.`);
+      setTimeout(() => setToastMessage(null), 3500);
+    } catch (err) {
+      console.error('추천 은행 예금 추가 실패:', err);
+      alert('예금 자산을 DB에 저장하는 중 오류가 발생했습니다.');
+    } finally {
+      setIsSubmittingBankDeposit(false);
     }
   };
 
@@ -1329,12 +1454,14 @@ export default function App() {
                             < div className = "grid grid-cols-1 lg:grid-cols-3 gap-6" >
                             {/* 오늘 가장 이자가 높은 은행 추천[cite: 1] */ }
                             < section className = {`lg:col-span-2 p-6 rounded-2xl border shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                          <div className="flex items-center justify-between mb-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                             <div className="flex items-center gap-2">
                               <Building2 className="w-5 h-5 text-blue-600" />
                               <h3 className="font-bold text-base">스마트 자산 배분 리포트 & 오늘 가장 이자가 높은 은행 추천</h3>
                             </div>
-                            <span className="text-xs text-blue-600 font-semibold">금리 실시간 비교</span>
+                            <span className="text-[11px] px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-semibold">
+                              💡 상품을 더블클릭하면 내 예금 자산에 바로 추가할 수 있습니다
+                            </span>
                           </div>
 
                           <div className="p-3.5 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-xs text-blue-800 dark:text-blue-200 mb-4">
@@ -1343,14 +1470,24 @@ export default function App() {
 
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                             {TOP_BANKS.map((bank) => (
-                              <div key={bank.rank} className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 transition">
+                              <div
+                                key={bank.rank}
+                                onDoubleClick={() => handleOpenBankDepositModal(bank)}
+                                title="더블클릭하여 내 예금 자산에 추가"
+                                className={`p-4 rounded-xl border cursor-pointer select-none transition-all duration-150 hover:border-blue-500 hover:shadow-md hover:-translate-y-0.5 ${
+                                  darkMode ? 'border-slate-700 hover:bg-slate-700/40' : 'border-slate-200 hover:bg-blue-50/30'
+                                }`}
+                              >
                                 <div className="flex justify-between items-center mb-2">
                                   <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">{bank.tag}</span>
                                   <span className="text-xs text-slate-400">{bank.type}</span>
                                 </div>
                                 <div className="font-bold text-sm">{bank.bank}</div>
                                 <div className="text-xs text-slate-500 mb-3">{bank.product}</div>
-                                <div className="text-xl font-extrabold text-blue-600">연 {bank.rate}</div>
+                                <div className="flex items-end justify-between">
+                                  <div className="text-xl font-extrabold text-blue-600">연 {bank.rate}</div>
+                                  <span className="text-[10px] text-slate-400 font-medium">더블클릭 가입 →</span>
+                                </div>
                               </div>
                             ))}
                     </div>
@@ -3612,6 +3749,150 @@ export default function App() {
                         </div>
                       </div>
                     )}
+                    {/* 추천 은행 상품 더블클릭 예금 가입 모달 */}
+                    {selectedBankModal && (() => {
+                      const principal = Number(bankDepositAmount) || 0;
+                      const annualRate = parseFloat(String(selectedBankModal.rate).replace('%', '')) || 0;
+                      const grossInterest = Math.round(principal * (annualRate / 100));
+                      const expectedTax = Math.round(grossInterest * depositTaxRate);
+                      const netInterest = grossInterest - expectedTax;
+                      const netMaturityTotal = principal + netInterest;
+
+                      return (
+                        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                          <div className={`w-full max-w-md rounded-2xl p-6 shadow-2xl border ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
+                            <div className="flex justify-between items-start mb-4">
+                              <div>
+                                <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 mb-1">
+                                  {selectedBankModal.tag} · {selectedBankModal.type}
+                                </span>
+                                <h4 className="font-bold text-lg flex items-center gap-2">
+                                  <Building2 className="w-5 h-5 text-blue-600" />
+                                  {selectedBankModal.bank} 예금 가입
+                                </h4>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  {selectedBankModal.product} (적용 금리 <strong className="text-blue-600">연 {selectedBankModal.rate}</strong>)
+                                </p>
+                              </div>
+                              <button onClick={() => setSelectedBankModal(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="w-5 h-5" />
+                              </button>
+                            </div>
+
+                            <form onSubmit={handleConfirmBankDeposit} className="space-y-4 text-xs">
+                              {/* 예치 금액 입력 및 빠른 추가 버튼 */}
+                              <div>
+                                <div className="flex justify-between items-center mb-1.5">
+                                  <label className="font-semibold text-slate-600 dark:text-slate-300">예치 금액 (원)</label>
+                                  <button
+                                    type="button"
+                                    onClick={() => setBankDepositAmount('0')}
+                                    className="text-[11px] text-slate-400 hover:text-blue-600"
+                                  >
+                                    금액 초기화
+                                  </button>
+                                </div>
+                                <input
+                                  type="number"
+                                  min="10000"
+                                  step="10000"
+                                  required
+                                  value={bankDepositAmount}
+                                  onChange={(e) => setBankDepositAmount(e.target.value)}
+                                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-bold focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                                    darkMode
+                                      ? 'bg-slate-900/60 border-slate-700 text-slate-100'
+                                      : 'bg-slate-50 border-slate-200 text-slate-900'
+                                  }`}
+                                />
+                                <div className="grid grid-cols-4 gap-1.5 mt-2">
+                                  {[
+                                    { label: '+100만', val: 1000000 },
+                                    { label: '+500만', val: 5000000 },
+                                    { label: '+1,000만', val: 10000000 },
+                                    { label: '+5,000만', val: 50000000 },
+                                  ].map((btn) => (
+                                    <button
+                                      key={btn.label}
+                                      type="button"
+                                      onClick={() => setBankDepositAmount(String((Number(bankDepositAmount) || 0) + btn.val))}
+                                      className={`py-1.5 rounded-lg border font-semibold transition ${
+                                        darkMode
+                                          ? 'bg-slate-700 border-slate-600 text-slate-200 hover:bg-slate-600'
+                                          : 'bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:border-blue-300'
+                                      }`}
+                                    >
+                                      {btn.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* 만기일 선택 */}
+                              <div>
+                                <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                                  예상 만기일 (기본 1년)
+                                </label>
+                                <input
+                                  type="date"
+                                  value={bankDepositMaturityDate}
+                                  onChange={(e) => setBankDepositMaturityDate(e.target.value)}
+                                  className={`w-full px-3.5 py-2 rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                                    darkMode
+                                      ? 'bg-slate-900/60 border-slate-700 text-slate-100'
+                                      : 'bg-slate-50 border-slate-200 text-slate-900'
+                                  }`}
+                                />
+                              </div>
+
+                              {/* 1년 후 예상 만기 수령액 실시간 미리보기 */}
+                              <div className={`p-4 rounded-xl border space-y-2 ${darkMode ? 'bg-slate-900/60 border-slate-700' : 'bg-blue-50/60 border-blue-100'}`}>
+                                <div className="font-bold text-blue-600 dark:text-blue-400 flex items-center justify-between">
+                                  <span>1년 후 예상 만기 수령액 미리보기</span>
+                                  <span>세율 {(depositTaxRate * 100).toFixed(1)}%</span>
+                                </div>
+                                <div className="flex justify-between text-slate-500">
+                                  <span>세전 예상 이자 (연 {selectedBankModal.rate})</span>
+                                  <span className="font-semibold text-slate-700 dark:text-slate-200">+{formatWon(grossInterest)}</span>
+                                </div>
+                                <div className="flex justify-between text-slate-500">
+                                  <span>예상 이자소득세 ({(depositTaxRate * 100).toFixed(1)}%)</span>
+                                  <span className="font-semibold text-rose-500">-{formatWon(expectedTax)}</span>
+                                </div>
+                                <div className="pt-2 border-t border-blue-200/60 dark:border-slate-700 flex justify-between items-center">
+                                  <span className="font-bold text-sm">세후 예상 실 수령액</span>
+                                  <span className="font-extrabold text-base text-blue-600 dark:text-blue-400">{formatWon(netMaturityTotal)}</span>
+                                </div>
+                              </div>
+
+                              {/* 버튼 영역 */}
+                              <div className="pt-1 flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedBankModal(null)}
+                                  className={`flex-1 py-2.5 rounded-xl border font-semibold transition ${
+                                    darkMode
+                                      ? 'border-slate-600 text-slate-300 hover:bg-slate-700'
+                                      : 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  취소
+                                </button>
+                                <button
+                                  type="submit"
+                                  disabled={isSubmittingBankDeposit}
+                                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm transition flex items-center justify-center gap-1.5"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                  {isSubmittingBankDeposit ? '저장 중...' : '내 자산에 추가'}
+                                </button>
+                              </div>
+                            </form>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {/* 토스트 알림 배너 */}
                     {toastMessage && (
                       <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs font-semibold">
