@@ -15,12 +15,13 @@ server/.gradle/
 .gradle/
 *.class
 
-# Environment Variables (보안 중요)
+# Environment Variables & Secrets (보안 중요)
 .env
 .env.*
 *.env
 **/.env*
 !.env.example
+.secrets/
 
 # Logs & OS Files
 npm-debug.log*

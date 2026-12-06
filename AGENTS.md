@@ -7,7 +7,9 @@
 - **Frontend**: React, Tailwind CSS
 - **Icons**: Lucide React (`lucide-react`)
 - **Charts**: Recharts
-- **Backend (추후 확장)**: Node.js, Express
+- **Backend**: Java 17, Spring Boot 3.x (내장 Tomcat), Spring Data JPA
+- **Database**: PostgreSQL 16
+- **DevOps / Infra**: Docker, Docker Compose, Nginx
 - **Version Control**: Git / GitHub
 
 ## 3. 폴더 구조 규칙 (Directory Structure)
@@ -37,7 +39,7 @@
 2. **2단계 (소스 코드 버전 관리)**:
    - 최상위 폴더(`finance-app`) 기준 Git 저장소 관리 및 기능 완성 단위별 GitHub Commit & Push
 3. **3단계 (데이터베이스 설계)**:
-   - `assets`, `ledger_transactions`, `notifications`, `goals` 테이블 설계 및 PostgreSQL 스키마 구축
+   - `assets`, `ledger_transactions`, `calendar_events`, `rebalancing_targets`, `goals` 테이블 설계 및 PostgreSQL 스키마 구축
 4. **4단계 (백엔드 API 서버 구축)**:
    - `server/` 폴더에 Spring Boot(내장 Tomcat) 기반 REST API 개발 및 React 프론트엔드 연동
 5. **5단계 (컨테이너화 및 배포)**:
