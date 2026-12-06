@@ -12,6 +12,7 @@ import com.finance.app.domain.ledger.LedgerTransactionRepository;
 import com.finance.app.domain.ledger.TransactionType;
 import com.finance.app.domain.rebalancing.RebalancingTarget;
 import com.finance.app.domain.rebalancing.RebalancingTargetRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,20 @@ public class SeedService {
     private final CalendarEventRepository calendarRepository;
     private final RebalancingTargetRepository rebalancingRepository;
     private final GoalRepository goalRepository;
+    private final EntityManager entityManager;
+
+    @Transactional
+    public Map<String, Object> clearAllData() {
+        entityManager.createNativeQuery(
+                "TRUNCATE TABLE ledger_transactions, calendar_events, assets, rebalancing_targets, goals RESTART IDENTITY CASCADE"
+        ).executeUpdate();
+        entityManager.clear();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "cleared");
+        result.put("message", "모든 데이터가 초기화되었습니다.");
+        return result;
+    }
 
     @Transactional
     public Map<String, Object> resetAndLoadDefaultData() {

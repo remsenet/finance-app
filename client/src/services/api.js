@@ -116,4 +116,13 @@ export const api = {
     if (!res.ok) throw new Error('기본 데이터를 불러오지 못했습니다.');
     return res.json();
   },
+
+  // 모든 데이터 전체 삭제 및 시퀀스 초기화
+  clearAllData: async () => {
+    const res = await fetch(`${API_BASE_URL}/seed/clear`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error('모든 데이터를 초기화하지 못했습니다.');
+    return res.json();
+  },
 };

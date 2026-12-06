@@ -222,6 +222,7 @@ export default function App() {
     assetCount: 0,
   });
   const [isResettingSeed, setIsResettingSeed] = useState(false);
+  const [isClearingData, setIsClearingData] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
   // 백엔드 API(Spring Boot / PostgreSQL) 초기 데이터 로딩
@@ -252,7 +253,7 @@ export default function App() {
           });
         }
 
-        if (assetRes && Array.isArray(assetRes) && assetRes.length > 0) {
+        if (assetRes && Array.isArray(assetRes)) {
           setAssets(assetRes.map((a) => ({
             id: a.id,
             category: a.category,
@@ -266,7 +267,7 @@ export default function App() {
           })));
         }
 
-        if (ledgerRes && Array.isArray(ledgerRes) && ledgerRes.length > 0) {
+        if (ledgerRes && Array.isArray(ledgerRes)) {
           setLedgerTransactions(ledgerRes.map((l) => ({
             id: l.id,
             date: l.transactionDate,
@@ -284,7 +285,7 @@ export default function App() {
           })));
         }
 
-        if (calendarRes && Array.isArray(calendarRes) && calendarRes.length > 0) {
+        if (calendarRes && Array.isArray(calendarRes)) {
           setCalendarEvents(calendarRes.map((c) => ({
             id: c.id,
             date: c.eventDate,
@@ -296,18 +297,34 @@ export default function App() {
           })));
         }
 
-        if (rebalRes && Array.isArray(rebalRes) && rebalRes.length > 0) {
-          const ratioMap = {};
-          rebalRes.forEach((r) => {
-            ratioMap[r.category] = Number(r.targetRatio);
-          });
-          setTargetRatios((prev) => ({ ...prev, ...ratioMap }));
+        if (rebalRes && Array.isArray(rebalRes)) {
+          if (rebalRes.length > 0) {
+            const ratioMap = {};
+            rebalRes.forEach((r) => {
+              ratioMap[r.category] = Number(r.targetRatio);
+            });
+            setTargetRatios((prev) => ({ ...prev, ...ratioMap }));
+          } else {
+            setTargetRatios({ 주식: 0, 예금: 0, 부동산: 0 });
+          }
         }
 
         if (goalRes && goalRes.targetAmount) {
           setTargetAmount(goalRes.targetAmount);
-          if (goalRes.monthlyContribution) setMonthlySave(goalRes.monthlyContribution);
-          if (goalRes.durationYears) setYears(goalRes.durationYears);
+          setSimTargetAmount(goalRes.targetAmount);
+          if (goalRes.monthlyContribution !== undefined) {
+            setMonthlySave(goalRes.monthlyContribution);
+            setSimMonthlySave(goalRes.monthlyContribution);
+          }
+          if (goalRes.durationYears !== undefined) {
+            setYears(goalRes.durationYears);
+            setSimYears(goalRes.durationYears);
+          }
+        } else if (assetRes && Array.isArray(assetRes) && assetRes.length === 0) {
+          setTargetAmount(0);
+          setMonthlySave(0);
+          setSimTargetAmount(0);
+          setSimMonthlySave(0);
         }
       } catch (err) {
         console.warn('백엔드 API 연동 실패 (더미 데이터 유지):', err);
@@ -673,6 +690,44 @@ export default function App() {
       alert('기본 데이터를 불러오는 중 오류가 발생했습니다.');
     } finally {
       setIsResettingSeed(false);
+    }
+  };
+
+  // 10. 모든 데이터 초기화 (DELETE /api/seed/clear)
+  const handleClearAllData = async () => {
+    if (isClearingData) return;
+    if (!window.confirm('정말로 DB의 모든 자산, 원장, 캘린더, 리밸런싱, 목표 데이터를 영구 삭제하시겠습니까?')) {
+      return;
+    }
+
+    setIsClearingData(true);
+    try {
+      await api.clearAllData();
+
+      setAssets([]);
+      setLedgerTransactions([]);
+      setCalendarEvents([]);
+      setTargetRatios({ 주식: 0, 예금: 0, 부동산: 0 });
+      setTargetAmount(0);
+      setMonthlySave(0);
+      setSimTargetAmount(0);
+      setSimMonthlySave(0);
+      setSelectedAssetPopup(null);
+
+      setSystemStatus({
+        backend: 'connected',
+        db: 'connected',
+        lastChecked: new Date().toLocaleTimeString('ko-KR'),
+        assetCount: 0,
+      });
+
+      setToastMessage('PostgreSQL DB의 모든 데이터가 초기화되었습니다.');
+      setTimeout(() => setToastMessage(null), 3500);
+    } catch (err) {
+      console.error('전체 데이터 초기화 실패:', err);
+      alert('모든 데이터를 초기화하는 중 오류가 발생했습니다.');
+    } finally {
+      setIsClearingData(false);
     }
   };
 
@@ -2979,6 +3034,42 @@ export default function App() {
                                       )}
                                     </section>
                                   </div>
+
+                                  {/* 5. 데이터 관리 (Danger Zone) */}
+                                  <section className={`p-6 rounded-2xl border-2 shadow-sm ${
+                                    darkMode
+                                      ? 'bg-rose-950/20 border-rose-900/60'
+                                      : 'bg-rose-50/50 border-rose-200'
+                                  }`}>
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                      <div className="space-y-1">
+                                        <h3 className="font-bold text-base text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                                          <AlertTriangle className="w-5 h-5" /> 데이터 관리 (Danger Zone)
+                                        </h3>
+                                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                                          PostgreSQL DB에 저장된 모든 자산, 원장, 캘린더, 리밸런싱, 목표 데이터를 영구적으로 비우고 ID 시퀀스를 초기화합니다.
+                                        </p>
+                                        <p className="text-xs font-medium text-blue-600 dark:text-blue-400 pt-0.5">
+                                          ※ 초기화 후 다시 샘플 데이터를 채우려면 대시보드의 '기본데이터불러오기' 버튼을 누르세요.
+                                        </p>
+                                      </div>
+
+                                      <button
+                                        onClick={handleClearAllData}
+                                        disabled={isClearingData}
+                                        className={`shrink-0 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition flex items-center justify-center gap-2 ${
+                                          isClearingData ? 'opacity-60 cursor-not-allowed' : ''
+                                        }`}
+                                      >
+                                        {isClearingData ? (
+                                          <RefreshCw className="w-4 h-4 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="w-4 h-4" />
+                                        )}
+                                        {isClearingData ? '초기화 중...' : '모든 데이터 초기화'}
+                                      </button>
+                                    </div>
+                                  </section>
                                 </div>
                               )}
                         </main>
