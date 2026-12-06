@@ -6,7 +6,7 @@ import {
   X, Building2, CheckCircle2, ArrowUpRight, ArrowDownRight,
   Info, Filter, Search, RefreshCw, ChevronLeft, ChevronRight, Clock,
   Scale, AlertTriangle, ArrowRightLeft, Sparkles, Target, Zap, Flame, Award,
-  Trash2, Save
+  Trash2, Save, Database, FileJson, FileSpreadsheet, Server, ShieldCheck
 } from 'lucide-react';
 import {
   BarChart, Bar, AreaChart, Area, ReferenceLine, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -212,6 +212,16 @@ export default function App() {
   const [ledgerType, setLedgerType] = useState('전체'); // '전체' | '매수' | '매도' | '이자/배당'
   const [ledgerSearch, setLedgerSearch] = useState('');
 
+  // 시스템 설정 상태 (만기 알림 기준일, 예금 이자소득세율, API/DB 상태)
+  const [alarmDays, setAlarmDays] = useState(3);
+  const [depositTaxRate, setDepositTaxRate] = useState(0.154);
+  const [systemStatus, setSystemStatus] = useState({
+    backend: 'checking',
+    db: 'checking',
+    lastChecked: null,
+    assetCount: 0,
+  });
+
   // 백엔드 API(Spring Boot / PostgreSQL) 초기 데이터 로딩
   useEffect(() => {
     const fetchData = async () => {
@@ -223,6 +233,22 @@ export default function App() {
           api.getRebalancing().catch(() => null),
           api.getGoal().catch(() => null),
         ]);
+
+        if (assetRes && Array.isArray(assetRes)) {
+          setSystemStatus({
+            backend: 'connected',
+            db: 'connected',
+            lastChecked: new Date().toLocaleTimeString('ko-KR'),
+            assetCount: assetRes.length,
+          });
+        } else {
+          setSystemStatus({
+            backend: 'error',
+            db: 'error',
+            lastChecked: new Date().toLocaleTimeString('ko-KR'),
+            assetCount: 0,
+          });
+        }
 
         if (assetRes && Array.isArray(assetRes) && assetRes.length > 0) {
           setAssets(assetRes.map((a) => ({
@@ -318,7 +344,7 @@ export default function App() {
       calculatedDDay = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
     }
 
-    const taxRate = newAssetCategory === '주식' ? 0.22 : newAssetCategory === '예금' ? 0.154 : 0.30;
+    const taxRate = newAssetCategory === '주식' ? 0.22 : newAssetCategory === '예금' ? depositTaxRate : 0.30;
     const assetType = newAssetCategory === '주식' ? 'STOCK' : newAssetCategory === '예금' ? 'DEPOSIT' : 'REAL_ESTATE';
 
     try {
@@ -487,10 +513,78 @@ export default function App() {
     }
   };
 
+  // 6. 시스템 연결 상태 재확인 (GET /api/assets)
+  const handleCheckSystemStatus = async () => {
+    setSystemStatus((prev) => ({ ...prev, backend: 'checking', db: 'checking' }));
+    try {
+      const res = await api.getAssets();
+      setSystemStatus({
+        backend: 'connected',
+        db: 'connected',
+        lastChecked: new Date().toLocaleTimeString('ko-KR'),
+        assetCount: Array.isArray(res) ? res.length : 0,
+      });
+    } catch (err) {
+      console.error('시스템 상태 확인 실패:', err);
+      setSystemStatus({
+        backend: 'error',
+        db: 'error',
+        lastChecked: new Date().toLocaleTimeString('ko-KR'),
+        assetCount: 0,
+      });
+    }
+  };
+
+  // 7. 전체 데이터 JSON 백업 다운로드
+  const handleExportJson = () => {
+    const backupData = {
+      exportedAt: new Date().toISOString(),
+      settings: { darkMode, includeTax, alarmDays, depositTaxRate },
+      assets,
+      ledgerTransactions,
+      calendarEvents,
+      targetRatios,
+    };
+    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `finance-backup-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  // 8. 자산 목록 CSV(엑셀 호환) 다운로드
+  const handleExportCsv = () => {
+    const headers = ['ID', '자산분류', '자산명', '매입금액', '평가금액', '세율(%)', '만기/기준일'];
+    const rows = assets.map((a) => [
+      a.id,
+      a.category,
+      `"${String(a.name).replace(/"/g, '""')}"`,
+      a.buyPrice,
+      a.evalPrice,
+      ((a.category === '예금' ? depositTaxRate : a.taxRate) * 100).toFixed(1),
+      a.targetDate || '',
+    ]);
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `finance-assets-${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   // 세금 반영 여부에 따른 자산 계산[cite: 1]
   const calculatedAssets = assets.map((item) => {
     const rawProfit = item.evalPrice - item.buyPrice;
-    const taxAmount = includeTax && rawProfit > 0 ? Math.round(rawProfit * item.taxRate) : 0;
+    const effectiveTaxRate = item.category === '예금' ? depositTaxRate : item.taxRate;
+    const taxAmount = includeTax && rawProfit > 0 ? Math.round(rawProfit * effectiveTaxRate) : 0;
     const finalEvalPrice = item.evalPrice - taxAmount;
     const profit = finalEvalPrice - item.buyPrice;
     const returnRate = ((profit / item.buyPrice) * 100).toFixed(2);
@@ -503,10 +597,10 @@ export default function App() {
   const totalProfit = totalEval - totalBuy;
   const totalReturnRate = totalBuy > 0 ? ((totalProfit / totalBuy) * 100).toFixed(2) : '0.00';
 
-  // 만기 임박 알람 필터링 (예금 중 D-3 ~ D-Day 범위)[cite: 1]
+  // 만기 임박 알람 필터링 (설정된 alarmDays 범위)[cite: 1]
   const alarms = assets.filter((a) => {
     if (a.category !== '예금') return false;
-    return typeof a.dDay === 'number' && a.dDay >= 0 && a.dDay <= 3;
+    return typeof a.dDay === 'number' && a.dDay >= 0 && a.dDay <= alarmDays;
   });
 
   // 목표 시뮬레이터 예상 달성 금액 계산 (연 5% 복리 가정)[cite: 1]
@@ -854,7 +948,7 @@ export default function App() {
             <Plus className="w-4 h-4" /> 새 자산 추가
           </button>
           <button
-            onClick={() => alert('자산 장부 데이터가 Excel(.csv) 파일로 다운로드됩니다.')}
+            onClick={handleExportCsv}
             className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border text-xs font-medium hover:bg-blue-50 dark:hover:bg-slate-700 transition"
           >
             <Download className="w-4 h-4 text-blue-600" /> 엑셀 내보내기
@@ -2484,35 +2578,295 @@ export default function App() {
                                 </div>
                               )}
 
-                              {/* 6. 기타 탭 (설정 등) */}
-                              {activeTab !== 'dashboard' && activeTab !== 'ledger' && activeTab !== 'calendar' && activeTab !== 'rebalancing' && activeTab !== 'simulator' && (
-                                <div className={`p-12 text-center rounded-2xl border shadow-sm ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
-                                  <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 flex items-center justify-center mx-auto mb-4">
-                                    <Wallet className="w-6 h-6" />
+                              {/* 6. 시스템 설정(Settings) 탭 */}
+                              {activeTab === 'settings' && (
+                                <div className="space-y-6">
+                                  {/* 상단 타이틀 */}
+                                  <div className="flex flex-wrap justify-between items-center gap-4">
+                                    <div>
+                                      <h2 className="text-xl font-bold flex items-center gap-2">
+                                        <Settings className="w-6 h-6 text-blue-600" /> 시스템 설정
+                                      </h2>
+                                      <p className="text-xs text-slate-500 mt-1">
+                                        화면 테마, 세후 계산 기준, 만기 알림 주기, 데이터 백업 및 백엔드 연결 상태를 관리합니다.
+                                      </p>
+                                    </div>
+                                    <span className={`text-xs font-semibold px-3 py-1.5 rounded-full flex items-center gap-1.5 ${
+                                      systemStatus.backend === 'connected'
+                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                        : systemStatus.backend === 'checking'
+                                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                                          : 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
+                                    }`}>
+                                      <ShieldCheck className="w-3.5 h-3.5" />
+                                      {systemStatus.backend === 'connected' ? 'API & DB 정상 연동' : systemStatus.backend === 'checking' ? '연결 확인 중...' : '오프라인(더미 모드)'}
+                                    </span>
                                   </div>
-                            <h3 className="text-lg font-bold mb-1">
-                              {activeTab === 'settings' && '시스템 설정'}
-                              {' 화면 준비 중입니다.'}
-                            </h3>
-                            <p className="text-xs text-slate-500 max-w-sm mx-auto mb-6">
-                              현재 대시보드, 상세 원장, 금융 캘린더, 자산 리밸런싱, 목표 시뮬레이터 메뉴가 활성화되어 있습니다.
-                            </p>
-                            <div className="flex justify-center gap-3">
-                              <button
-                                onClick={() => setActiveTab('dashboard')}
-                                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition"
-                              >
-                                대시보드로 이동
-                              </button>
-                              <button
-                                onClick={() => setActiveTab('simulator')}
-                                className="px-4 py-2 rounded-xl bg-slate-800 text-white dark:bg-blue-600 text-xs font-semibold hover:opacity-90 transition"
-                              >
-                                시뮬레이터로 이동
-                              </button>
-                            </div>
-                          </div>
-          )}
+
+                                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                    {/* 1. 화면 및 알림 환경설정 */}
+                                    <section className={`p-6 rounded-2xl border shadow-sm space-y-5 ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+                                      <div>
+                                        <h3 className="font-bold text-base flex items-center gap-2">
+                                          <Sliders className="w-4 h-4 text-blue-600" /> 화면 및 알림 환경설정
+                                        </h3>
+                                        <p className="text-xs text-slate-500 mt-0.5">UI 테마와 세금 표시, 만기 알림 기준일을 실시간으로 설정합니다.</p>
+                                      </div>
+
+                                      {/* 다크 모드 토글 */}
+                                      <div className={`p-4 rounded-xl border flex items-center justify-between ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                                        <div className="flex items-center gap-3">
+                                          <div className={`p-2 rounded-lg ${darkMode ? 'bg-amber-500/20 text-amber-400' : 'bg-slate-200 text-slate-700'}`}>
+                                            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                                          </div>
+                                          <div>
+                                            <div className="text-sm font-semibold">다크 모드 테마</div>
+                                            <div className="text-xs text-slate-500">좌측 사이드바 하단 테마 버튼과 실시간 연동됩니다.</div>
+                                          </div>
+                                        </div>
+                                        <button
+                                          onClick={() => setDarkMode(!darkMode)}
+                                          className={`w-12 h-6 rounded-full transition p-0.5 ${darkMode ? 'bg-blue-600' : 'bg-slate-300'}`}
+                                        >
+                                          <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${darkMode ? 'translate-x-6' : 'translate-x-0'}`} />
+                                        </button>
+                                      </div>
+
+                                      {/* 세금 포함/미포함 토글 */}
+                                      <div className={`p-4 rounded-xl border flex items-center justify-between ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                                        <div>
+                                          <div className="text-sm font-semibold">세금 포함(세후 수익률) 기본 표시</div>
+                                          <div className="text-xs text-slate-500">대시보드와 원장 금액을 예상 세금 차감 후 순액으로 표시합니다.</div>
+                                        </div>
+                                        <button
+                                          onClick={() => setIncludeTax(!includeTax)}
+                                          className={`w-12 h-6 rounded-full transition p-0.5 ${includeTax ? 'bg-blue-600' : 'bg-slate-300'}`}
+                                        >
+                                          <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${includeTax ? 'translate-x-6' : 'translate-x-0'}`} />
+                                        </button>
+                                      </div>
+
+                                      {/* 만기 임박 알림 기준일 선택 */}
+                                      <div className={`p-4 rounded-xl border space-y-3 ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                                        <div className="flex items-center justify-between">
+                                          <div>
+                                            <div className="text-sm font-semibold flex items-center gap-1.5">
+                                              <Bell className="w-4 h-4 text-amber-500" /> 예금 만기 임박 알림 기준일
+                                            </div>
+                                            <div className="text-xs text-slate-500 mt-0.5">선택한 기간 이내로 남은 예금을 상단 알림 센터에 표시합니다.</div>
+                                          </div>
+                                          <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                                            현재 {alarms.length}건 감지됨
+                                          </span>
+                                        </div>
+                                        <div className="grid grid-cols-4 gap-2">
+                                          {[
+                                            { label: 'D-1', days: 1 },
+                                            { label: 'D-3 (기본)', days: 3 },
+                                            { label: 'D-7', days: 7 },
+                                            { label: 'D-14', days: 14 },
+                                          ].map((opt) => (
+                                            <button
+                                              key={opt.days}
+                                              onClick={() => setAlarmDays(opt.days)}
+                                              className={`py-2 px-2 rounded-xl text-xs font-semibold border transition ${
+                                                alarmDays === opt.days
+                                                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                                  : darkMode
+                                                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                              }`}
+                                            >
+                                              {opt.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </section>
+
+                                    {/* 2. 세율 및 기준 정보 관리 */}
+                                    <section className={`p-6 rounded-2xl border shadow-sm space-y-5 ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+                                      <div>
+                                        <h3 className="font-bold text-base flex items-center gap-2">
+                                          <Scale className="w-4 h-4 text-emerald-600" /> 세율 및 기준 정보 관리
+                                        </h3>
+                                        <p className="text-xs text-slate-500 mt-0.5">세후 수익률 산출에 적용되는 자산군별 기본 세율 기준을 확인하고 설정합니다.</p>
+                                      </div>
+
+                                      {/* 예금 이자소득세율 선택 */}
+                                      <div className={`p-4 rounded-xl border space-y-3 ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                                        <div className="flex items-center justify-between">
+                                          <span className="text-sm font-semibold">예금 이자소득세율 설정</span>
+                                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                                            적용 중: {(depositTaxRate * 100).toFixed(1)}%
+                                          </span>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2">
+                                          {[
+                                            { label: '일반과세 (15.4%)', rate: 0.154 },
+                                            { label: '세금우대 (9.5%)', rate: 0.095 },
+                                            { label: '비과세 (0%)', rate: 0 },
+                                          ].map((preset) => (
+                                            <button
+                                              key={preset.label}
+                                              onClick={() => setDepositTaxRate(preset.rate)}
+                                              className={`py-2 px-2 rounded-xl text-xs font-semibold border transition ${
+                                                depositTaxRate === preset.rate
+                                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                                  : darkMode
+                                                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                              }`}
+                                            >
+                                              {preset.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                        <p className="text-[11px] text-slate-400">
+                                          ※ 변경 시 대시보드의 예금 자산 세후 평가금액과 신규 예금 등록 세율에 즉시 반영됩니다.
+                                        </p>
+                                      </div>
+
+                                      {/* 자산군별 적용 세율 기준표 */}
+                                      <div className={`rounded-xl border overflow-hidden ${darkMode ? 'border-slate-700' : 'border-slate-200'}`}>
+                                        <table className="w-full text-left text-xs">
+                                          <thead className={darkMode ? 'bg-slate-900/70 text-slate-400' : 'bg-slate-50 text-slate-500'}>
+                                            <tr>
+                                              <th className="py-2.5 px-4 font-semibold">자산 구분</th>
+                                              <th className="py-2.5 px-4 font-semibold">적용 세목</th>
+                                              <th className="py-2.5 px-4 font-semibold text-right">기준 세율</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                                            <tr>
+                                              <td className="py-2.5 px-4 font-medium">예금 · 적금</td>
+                                              <td className="py-2.5 px-4 text-slate-500">이자소득세 (지방세 포함)</td>
+                                              <td className="py-2.5 px-4 text-right font-bold text-blue-600">{(depositTaxRate * 100).toFixed(1)}%</td>
+                                            </tr>
+                                            <tr>
+                                              <td className="py-2.5 px-4 font-medium">주식</td>
+                                              <td className="py-2.5 px-4 text-slate-500">양도소득세 (해외/대주주 기준)</td>
+                                              <td className="py-2.5 px-4 text-right font-bold">22.0%</td>
+                                            </tr>
+                                            <tr>
+                                              <td className="py-2.5 px-4 font-medium">부동산</td>
+                                              <td className="py-2.5 px-4 text-slate-500">양도소득세 예상 평균율</td>
+                                              <td className="py-2.5 px-4 text-right font-bold">30.0%</td>
+                                            </tr>
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    </section>
+
+                                    {/* 3. 데이터 백업 내보내기 */}
+                                    <section className={`p-6 rounded-2xl border shadow-sm space-y-4 ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+                                      <div>
+                                        <h3 className="font-bold text-base flex items-center gap-2">
+                                          <Download className="w-4 h-4 text-blue-600" /> 데이터 백업 내보내기
+                                        </h3>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                          현재 등록된 자산, 원장 거래 내역, 캘린더 일정 및 설정 데이터를 파일로 안전하게 백업합니다.
+                                        </p>
+                                      </div>
+
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                        <button
+                                          onClick={handleExportJson}
+                                          className={`p-4 rounded-xl border text-left transition flex items-start gap-3 ${darkMode ? 'bg-slate-900/50 border-slate-700 hover:border-blue-500' : 'bg-slate-50 border-slate-200 hover:border-blue-500 hover:bg-blue-50/40'}`}
+                                        >
+                                          <div className="p-2.5 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400">
+                                            <FileJson className="w-5 h-5" />
+                                          </div>
+                                          <div>
+                                            <div className="text-sm font-bold">JSON 전체 백업</div>
+                                            <div className="text-[11px] text-slate-500 mt-0.5">자산·원장·일정·비중 전체 내보내기</div>
+                                          </div>
+                                        </button>
+
+                                        <button
+                                          onClick={handleExportCsv}
+                                          className={`p-4 rounded-xl border text-left transition flex items-start gap-3 ${darkMode ? 'bg-slate-900/50 border-slate-700 hover:border-emerald-500' : 'bg-slate-50 border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40'}`}
+                                        >
+                                          <div className="p-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
+                                            <FileSpreadsheet className="w-5 h-5" />
+                                          </div>
+                                          <div>
+                                            <div className="text-sm font-bold">CSV 엑셀 다운로드</div>
+                                            <div className="text-[11px] text-slate-500 mt-0.5">보유 자산 현황표 엑셀 호환 저장</div>
+                                          </div>
+                                        </button>
+                                      </div>
+                                    </section>
+
+                                    {/* 4. 백엔드 API 및 DB 시스템 상태 카드 */}
+                                    <section className={`p-6 rounded-2xl border shadow-sm space-y-4 ${darkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-200'}`}>
+                                      <div className="flex items-center justify-between">
+                                        <div>
+                                          <h3 className="font-bold text-base flex items-center gap-2">
+                                            <Server className="w-4 h-4 text-purple-600" /> 시스템 연결 상태
+                                          </h3>
+                                          <p className="text-xs text-slate-500 mt-0.5">백엔드 API 서버 및 PostgreSQL 데이터베이스 연동 상태를 확인합니다.</p>
+                                        </div>
+                                        <button
+                                          onClick={handleCheckSystemStatus}
+                                          className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${darkMode ? 'border-slate-600 hover:bg-slate-700' : 'border-slate-200 hover:bg-slate-100'}`}
+                                        >
+                                          <RefreshCw className={`w-3.5 h-3.5 ${systemStatus.backend === 'checking' ? 'animate-spin' : ''}`} />
+                                          다시 확인
+                                        </button>
+                                      </div>
+
+                                      <div className="space-y-2.5">
+                                        <div className={`p-3.5 rounded-xl border flex items-center justify-between text-xs ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                                          <div className="flex items-center gap-2.5">
+                                            <Server className="w-4 h-4 text-blue-500" />
+                                            <div>
+                                              <div className="font-semibold">Spring Boot REST API</div>
+                                              <div className="text-[11px] text-slate-400">내장 Tomcat WAS (Port 8080 / Nginx Proxy)</div>
+                                            </div>
+                                          </div>
+                                          <span className={`px-2.5 py-1 rounded-full font-bold ${
+                                            systemStatus.backend === 'connected'
+                                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                              : systemStatus.backend === 'checking'
+                                                ? 'bg-amber-100 text-amber-700'
+                                                : 'bg-rose-100 text-rose-700'
+                                          }`}>
+                                            {systemStatus.backend === 'connected' ? '정상 연결됨' : systemStatus.backend === 'checking' ? '점검 중' : '연결 실패'}
+                                          </span>
+                                        </div>
+
+                                        <div className={`p-3.5 rounded-xl border flex items-center justify-between text-xs ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                                          <div className="flex items-center gap-2.5">
+                                            <Database className="w-4 h-4 text-emerald-500" />
+                                            <div>
+                                              <div className="font-semibold">PostgreSQL 16 (finance_db)</div>
+                                              <div className="text-[11px] text-slate-400">
+                                                동기화 데이터: 자산 {assets.length}건 · 원장 {ledgerTransactions.length}건 · 일정 {calendarEvents.length}건
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <span className={`px-2.5 py-1 rounded-full font-bold ${
+                                            systemStatus.db === 'connected'
+                                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                              : systemStatus.db === 'checking'
+                                                ? 'bg-amber-100 text-amber-700'
+                                                : 'bg-rose-100 text-rose-700'
+                                          }`}>
+                                            {systemStatus.db === 'connected' ? '정상 연결됨' : systemStatus.db === 'checking' ? '점검 중' : '연결 실패'}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {systemStatus.lastChecked && (
+                                        <div className="text-[11px] text-slate-400 text-right">
+                                          마지막 확인 시각: {systemStatus.lastChecked}
+                                        </div>
+                                      )}
+                                    </section>
+                                  </div>
+                                </div>
+                              )}
                         </main>
                     </div>
 
