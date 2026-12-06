@@ -117,6 +117,7 @@ docker compose up -d --build
 
 - **웹 서비스 접속**: [http://localhost:3000](http://localhost:3000)
 - **백엔드 API 확인**: [http://localhost:3000/api/assets](http://localhost:3000/api/assets) (또는 `http://localhost:8080/api/assets`)
+- **로컬 DB 관리자 접속 정보 위치**: `.secrets/postgres-admin.txt` (보안상 `.gitignore`로 Git 추적 제외)
 
 ---
 
