@@ -2949,29 +2949,54 @@ export default function App() {
 
                     {/* 관리자 페이지 콘솔 모달[cite: 1] */}
                     {isAdminModal && (
-                      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                        <div className={`w-full max-w-lg rounded-2xl p-6 shadow-2xl ${darkMode ? 'bg-slate-800' : 'bg-white'}`}>
-                          <div className="flex justify-between items-center mb-4">
-                            <h4 className="font-bold text-lg">시스템 관리자 콘솔 (Admin)</h4>
-                            <button onClick={() => setIsAdminModal(false)}><X className="w-5 h-5" /></button>
+                      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                        <div className={`w-full max-w-lg rounded-2xl p-6 shadow-2xl border ${darkMode ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-white border-slate-200 text-slate-900'}`}>
+                          <div className="flex justify-between items-center mb-3">
+                            <h4 className="font-bold text-lg flex items-center gap-2">
+                              <ShieldCheck className="w-5 h-5 text-blue-600" /> 시스템 관리자 콘솔 (Admin)
+                            </h4>
+                            <button onClick={() => setIsAdminModal(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
                           </div>
-                          <p className="text-xs text-slate-500 mb-4">금리 API 연동 상태, 세율 기준 및 사용자 데이터 동기화를 관리합니다.</p>
-                          <div className="space-y-2 text-xs">
-                            <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-700 flex justify-between">
-                              <span>은행연합회/저축은행 고금리 API</span>
-                              <span className="text-emerald-600 font-bold">정상 (200 OK)</span>
+                          <p className="text-xs text-slate-500 mb-4">Spring Boot API, PostgreSQL DB 동기화 상태 및 현재 적용된 시스템 기준 정보를 확인합니다.</p>
+                          <div className="space-y-2.5 text-xs">
+                            <div className={`p-3.5 rounded-xl border flex justify-between items-center ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                              <span className="font-medium flex items-center gap-2"><Server className="w-4 h-4 text-blue-500" /> Spring Boot REST API (Tomcat 8080)</span>
+                              <span className={`font-bold px-2.5 py-0.5 rounded-full ${systemStatus.backend === 'connected' ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                                {systemStatus.backend === 'connected' ? '정상 연결 (200 OK)' : '연결 확인 필요'}
+                              </span>
                             </div>
-                            <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-700 flex justify-between">
-                              <span>이자소득세 기본 세율 설정</span>
-                              <span className="font-bold">15.4% (지방소득세 포함)</span>
+                            <div className={`p-3.5 rounded-xl border flex justify-between items-center ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                              <span className="font-medium flex items-center gap-2"><Database className="w-4 h-4 text-emerald-500" /> PostgreSQL 16 (finance_db)</span>
+                              <span className="font-bold text-slate-700 dark:text-slate-200">
+                                자산 {assets.length}건 · 원장 {ledgerTransactions.length}건 · 일정 {calendarEvents.length}건
+                              </span>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border flex justify-between items-center ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                              <span className="font-medium">적용 중인 예금 이자소득세율</span>
+                              <span className="font-bold text-blue-600">{(depositTaxRate * 100).toFixed(1)}%</span>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border flex justify-between items-center ${darkMode ? 'bg-slate-900/50 border-slate-700' : 'bg-slate-50 border-slate-200/80'}`}>
+                              <span className="font-medium">예금 만기 알림 기준일</span>
+                              <span className="font-bold text-amber-600">D-{alarmDays} ({alarms.length}건 감지됨)</span>
                             </div>
                           </div>
-                          <button
-                            onClick={() => setIsAdminModal(false)}
-                            className="mt-6 w-full py-2.5 rounded-xl bg-slate-800 text-white font-semibold text-sm"
-                          >
-                            대시보드로 돌아가기
-                          </button>
+                          <div className="mt-6 flex gap-2.5">
+                            <button
+                              onClick={() => {
+                                setIsAdminModal(false);
+                                setActiveTab('settings');
+                              }}
+                              className="w-1/2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition flex items-center justify-center gap-1.5"
+                            >
+                              <Settings className="w-4 h-4" /> 상세 설정 열기
+                            </button>
+                            <button
+                              onClick={() => setIsAdminModal(false)}
+                              className={`w-1/2 py-2.5 rounded-xl font-semibold text-sm transition ${darkMode ? 'bg-slate-700 hover:bg-slate-600 text-slate-100' : 'bg-slate-800 hover:bg-slate-900 text-white'}`}
+                            >
+                              닫기
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
