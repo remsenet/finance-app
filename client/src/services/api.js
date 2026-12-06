@@ -107,4 +107,13 @@ export const api = {
     if (!res.ok) throw new Error('목표 시뮬레이터 설정을 저장하지 못했습니다.');
     return res.json();
   },
+
+  // 기본 샘플 데이터 초기화 및 불러오기 (Seed)
+  resetDefaultData: async () => {
+    const res = await fetch(`${API_BASE_URL}/seed/reset`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error('기본 데이터를 불러오지 못했습니다.');
+    return res.json();
+  },
 };

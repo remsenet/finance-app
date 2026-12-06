@@ -221,6 +221,8 @@ export default function App() {
     lastChecked: null,
     assetCount: 0,
   });
+  const [isResettingSeed, setIsResettingSeed] = useState(false);
+  const [toastMessage, setToastMessage] = useState(null);
 
   // 백엔드 API(Spring Boot / PostgreSQL) 초기 데이터 로딩
   useEffect(() => {
@@ -578,6 +580,100 @@ export default function App() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  // 9. 기본 샘플 데이터 불러오기 (POST /api/seed/reset)
+  const handleLoadDefaultData = async () => {
+    if (isResettingSeed) return;
+    setIsResettingSeed(true);
+    try {
+      const data = await api.resetDefaultData();
+
+      if (data.assets && Array.isArray(data.assets)) {
+        setAssets(data.assets.map((a) => ({
+          id: a.id,
+          category: a.category,
+          name: a.name,
+          buyPrice: a.purchaseAmount,
+          evalPrice: a.currentValue,
+          marketPrice: a.marketPrice,
+          taxRate: Number(a.taxRate),
+          targetDate: a.targetDate,
+          dDay: a.dDay ?? undefined,
+        })));
+      }
+
+      if (data.ledgerTransactions && Array.isArray(data.ledgerTransactions)) {
+        setLedgerTransactions(data.ledgerTransactions.map((l) => ({
+          id: l.id,
+          date: l.transactionDate,
+          category: l.category,
+          type: l.typeDisplay,
+          name: l.name,
+          amount: l.amount,
+          unitPrice: l.unitPrice,
+          quantity: l.quantity,
+          tax: l.tax,
+          settledAmount: l.settledAmount,
+          memo: l.memo,
+          status: l.status,
+          assetId: l.assetId,
+        })));
+      }
+
+      if (data.calendarEvents && Array.isArray(data.calendarEvents)) {
+        setCalendarEvents(data.calendarEvents.map((c) => ({
+          id: c.id,
+          date: c.eventDate,
+          name: c.title,
+          category: c.category,
+          flowType: c.flowType,
+          amount: c.amount,
+          memo: c.memo,
+        })));
+      }
+
+      if (data.rebalancingTargets && Array.isArray(data.rebalancingTargets)) {
+        const ratioMap = {};
+        data.rebalancingTargets.forEach((r) => {
+          ratioMap[r.category] = Number(r.targetRatio);
+        });
+        setTargetRatios((prev) => ({ ...prev, ...ratioMap }));
+      }
+
+      if (data.goal) {
+        if (data.goal.targetAmount) {
+          setTargetAmount(data.goal.targetAmount);
+          setSimTargetAmount(data.goal.targetAmount);
+        }
+        if (data.goal.monthlyContribution) {
+          setMonthlySave(data.goal.monthlyContribution);
+          setSimMonthlySave(data.goal.monthlyContribution);
+        }
+        if (data.goal.durationYears) {
+          setYears(data.goal.durationYears);
+          setSimYears(data.goal.durationYears);
+        }
+        if (data.goal.expectedReturnRate) {
+          setSimAnnualRate(Number(data.goal.expectedReturnRate));
+        }
+      }
+
+      setSystemStatus({
+        backend: 'connected',
+        db: 'connected',
+        lastChecked: new Date().toLocaleTimeString('ko-KR'),
+        assetCount: data.assets ? data.assets.length : 0,
+      });
+
+      setToastMessage('PostgreSQL DB에서 기본 데이터를 불러왔습니다.');
+      setTimeout(() => setToastMessage(null), 3500);
+    } catch (err) {
+      console.error('기본 데이터 불러오기 실패:', err);
+      alert('기본 데이터를 불러오는 중 오류가 발생했습니다.');
+    } finally {
+      setIsResettingSeed(false);
+    }
   };
 
   // 세금 반영 여부에 따른 자산 계산[cite: 1]
@@ -1052,12 +1148,30 @@ export default function App() {
                       <h2 className="text-base font-bold">포트폴리오 핵심 요약</h2>
                       <p className="text-xs text-slate-500">기준: {includeTax ? '예상 세금 차감 후 순수익 기준' : '세전 평가금액 기준'}</p>
                     </div>
-                    <button
-                      onClick={() => setShowShareModal(true)}
-                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-sm"
-                    >
-                      <Share2 className="w-4 h-4" /> 이미지 공유하기
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={handleLoadDefaultData}
+                        disabled={isResettingSeed}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-xs font-semibold transition shadow-sm ${
+                          darkMode
+                            ? 'bg-slate-700 border-slate-600 text-slate-100 hover:bg-slate-600'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        } ${isResettingSeed ? 'opacity-60 cursor-not-allowed' : ''}`}
+                      >
+                        {isResettingSeed ? (
+                          <RefreshCw className="w-4 h-4 text-blue-600 animate-spin" />
+                        ) : (
+                          <Database className="w-4 h-4 text-blue-600" />
+                        )}
+                        {isResettingSeed ? '불러오는 중...' : '기본데이터불러오기'}
+                      </button>
+                      <button
+                        onClick={() => setShowShareModal(true)}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition shadow-sm"
+                      >
+                        <Share2 className="w-4 h-4" /> 이미지 공유하기
+                      </button>
+                    </div>
                   </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -3405,6 +3519,13 @@ export default function App() {
                             </div>
                           </form>
                         </div>
+                      </div>
+                    )}
+                    {/* 토스트 알림 배너 */}
+                    {toastMessage && (
+                      <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs font-semibold">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>{toastMessage}</span>
                       </div>
                     )}
                   </div>
